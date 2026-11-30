@@ -18,7 +18,15 @@ import "time"
 // with it (defer ticker.Stop() is the usual way).
 func Ticks(interval time.Duration, n int) []time.Time {
 	// TODO: time.NewTicker, then receive n times from its channel C.
-	return nil
+	var ticks []time.Time
+
+	ticker := time.NewTicker(interval)
+
+	for range n {
+		ticks = append(ticks, <-ticker.C)
+	}
+	
+	return ticks
 }
 
 // Every calls f once per interval, in a goroutine that it starts, and
@@ -31,7 +39,25 @@ func Ticks(interval time.Duration, n int) []time.Time {
 // sends on (or closes) the done channel.
 func Every(interval time.Duration, f func()) (stop func()) {
 	// TODO: ticker + done channel + goroutine; return a func that stops them.
-	return nil
+
+	done := make(chan bool)
+	ticker := time.NewTicker(interval)
+
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				f()
+			}
+		}
+	}()
+	
+	
+	return func() {
+		done <- true
+	}
 }
 
 // TickFor runs a ticker with the given interval for the duration total and
@@ -43,7 +69,20 @@ func Every(interval time.Duration, f func()) (stop func()) {
 // Hint: select over the ticker's channel and the channel of time.After(total).
 func TickFor(interval, total time.Duration) int {
 	// TODO: count ticks until the total time is over.
-	return 0
+	count := 0
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	deadline := time.After(total)
+
+	for {
+		select {
+		case <-deadline:
+			return count
+		case <-ticker.C:
+			count++
+		}
+	}
 }
 
 // Poll calls check once per interval - the first time after one interval -
@@ -54,6 +93,19 @@ func TickFor(interval, total time.Duration) int {
 // This is how a program waits for something that it cannot be notified
 // about, e.g. for a server to come up.
 func Poll(interval, timeout time.Duration, check func() bool) bool {
-	// TODO: a ticker for the checks, a timer for the timeout, and a select.
-	return false
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			if check() {
+				return true
+			}
+		case <-timer.C:
+			return false
+		}
+	}
 }
