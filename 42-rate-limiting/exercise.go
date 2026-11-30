@@ -19,7 +19,12 @@ import "time"
 // Blocking on a receive from the limiter before each request does the
 // throttling.
 func Throttle(requests <-chan int, interval time.Duration, handle func(req int)) {
+	tick := time.Tick(interval)
 	// TODO: range over requests; wait for a tick before each one.
+	for request := range requests {
+		<-tick
+		handle(request)
+	}
 }
 
 // NewBurstyLimiter returns a limiter that allows short bursts. The limiter
@@ -40,8 +45,32 @@ func Throttle(requests <-chan int, interval time.Duration, handle func(req int))
 // the tickers section), and its send into the bucket must not get stuck
 // when stop is called - a select handles both.
 func NewBurstyLimiter(burst int, interval time.Duration) (limiter <-chan time.Time, stop func()) {
+
+	bucket := make(chan time.Time, burst)
+	done := make(chan bool)
+
+	for range burst {
+		bucket <- time.Now()
+	}
+
+	go func() {
+
+		ticker := time.Tick(interval);
+
+		for {
+			select {
+			case tick := <-ticker:
+				bucket <- tick
+			case <-done:
+				return
+			}
+		}
+	}()
+
 	// TODO: fill the bucket, start the refilling goroutine, return both.
-	return nil, nil
+	return bucket, func() {
+		done <- true
+	}
 }
 
 // BurstyThrottle handles the requests like Throttle does, but with a bursty
@@ -51,6 +80,14 @@ func NewBurstyLimiter(burst int, interval time.Duration) (limiter <-chan time.Ti
 // before returning.
 func BurstyThrottle(requests <-chan int, burst int, interval time.Duration, handle func(req int)) {
 	// TODO: create a bursty limiter and take a token before each request.
+	burstyLimitter, stop := NewBurstyLimiter(burst, interval)
+
+	for request := range requests {
+		<-burstyLimitter
+		handle(request)
+	}
+
+	stop()
 }
 
 // Shed handles requests under a limiter without ever making a request wait:
@@ -65,5 +102,16 @@ func BurstyThrottle(requests <-chan int, burst int, interval time.Duration, hand
 // Hint: a non-blocking receive - a select with a default case.
 func Shed(requests <-chan int, limiter <-chan time.Time, handle func(req int)) (dropped int) {
 	// TODO: range over requests with a non-blocking receive from limiter.
-	return 0
+	
+	for request := range requests {
+		select {
+		case <-limiter:
+			handle(request)
+		default: 
+			dropped++
+
+		}
+	}
+
+	return dropped
 }
