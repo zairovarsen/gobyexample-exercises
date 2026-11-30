@@ -17,7 +17,8 @@ import "time"
 // fires.
 func WaitTimer(d time.Duration) time.Time {
 	// TODO: time.NewTimer, then receive from its channel C.
-	return time.Time{}
+	timer := time.NewTimer(d);
+	return <-timer.C;
 }
 
 // Schedule arranges for f to be called once, after the duration d: it
@@ -30,8 +31,15 @@ func WaitTimer(d time.Duration) time.Time {
 // this exercise; real code would use time.AfterFunc, which does all of this
 // without a waiting goroutine.)
 func Schedule(d time.Duration, f func()) *time.Timer {
+	timer := time.NewTimer(d)
+	
+	go func() {
+		<-timer.C
+		f()
+	}()
+
 	// TODO: create the timer, wait for it in a goroutine, return it.
-	return nil
+	return timer
 }
 
 // TryCancel stops the timer and says how that went: "stopped" if the timer
@@ -40,7 +48,11 @@ func Schedule(d time.Duration, f func()) *time.Timer {
 // Hint: Stop returns exactly this information as a bool.
 func TryCancel(timer *time.Timer) string {
 	// TODO: call Stop and look at its result.
-	return ""
+	stopped := timer.Stop()
+	if !stopped {
+		return "already fired"
+	}
+	return "stopped"
 }
 
 // Debounce returns a function trigger that delays calls of f until things
