@@ -7,11 +7,18 @@
 //	go test ./44-mutexes/
 package mutexes
 
+import (
+	"maps"
+	"sync"
+)
+
 // Container holds a set of named counters that any number of goroutines
 // may update at the same time. A map is not safe for concurrent use on its
 // own, so every access to it has to be guarded by a mutex.
 type Container struct {
 	// TODO: add a sync.Mutex and a map[string]int.
+	mu sync.Mutex
+	counter map[string]int
 }
 
 // NewContainer returns an empty Container that is ready for use (a map has
@@ -21,7 +28,7 @@ type Container struct {
 // the copy would get a mutex of its own, which guards nothing.
 func NewContainer() *Container {
 	// TODO: create the Container with its map.
-	return nil
+	return &Container{counter: make(map[string]int)}
 }
 
 // Inc adds 1 to the counter with the given name. A counter that does not
@@ -30,13 +37,18 @@ func NewContainer() *Container {
 // Lock the mutex before touching the map, and unlock it with defer.
 func (c *Container) Inc(name string) {
 	// TODO
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.counter[name]++
 }
 
 // Get returns the value of the counter with the given name, or 0 if there
 // is none. Reading needs the lock too.
 func (c *Container) Get(name string) int {
 	// TODO
-	return 0
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.counter[name]
 }
 
 // Snapshot returns a copy of all counters. The caller may do with the copy
@@ -45,7 +57,9 @@ func (c *Container) Get(name string) int {
 // bypass the mutex).
 func (c *Container) Snapshot() map[string]int {
 	// TODO
-	return nil
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return maps.Clone(c.counter)
 }
 
 // IncMany starts the given number of goroutines, each of which calls
@@ -53,23 +67,39 @@ func (c *Container) Snapshot() map[string]int {
 // WaitGroup). Afterwards the counter is goroutines*n higher than before.
 func IncMany(c *Container, name string, goroutines, n int) {
 	// TODO
+	var wg sync.WaitGroup
+	
+	for range goroutines {
+		wg.Go(func () {
+			for range n {
+			c.Inc(name)
+			}
+		})
+	}
+
+	wg.Wait()
 }
 
 // Account is a bank account that any number of goroutines may use at the
 // same time.
 type Account struct {
 	// TODO: add a sync.Mutex and the balance.
+	mu sync.Mutex
+	balance int
 }
 
 // NewAccount returns an account with the given starting balance.
 func NewAccount(balance int) *Account {
 	// TODO
-	return nil
+	return &Account{balance: balance}
 }
 
 // Deposit adds amount to the balance.
 func (a *Account) Deposit(amount int) {
 	// TODO
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.balance += amount	
 }
 
 // Withdraw takes amount from the account if the balance covers it, and
@@ -80,25 +110,36 @@ func (a *Account) Deposit(amount int) {
 // withdraw it.
 func (a *Account) Withdraw(amount int) bool {
 	// TODO
-	return false
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	balance := a.balance
+	if balance < amount {
+		return false
+	}
+	a.balance -= amount
+	return true
 }
 
 // Balance returns the current balance.
 func (a *Account) Balance() int {
 	// TODO
-	return 0
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.balance
 }
 
 // Cache remembers the results of expensive computations by key. Any number
 // of goroutines may use it at the same time.
 type Cache struct {
 	// TODO: add a sync.Mutex and a map[string]int.
+	mu sync.Mutex
+	cache map[string]int
 }
 
 // NewCache returns an empty Cache that is ready for use.
 func NewCache() *Cache {
 	// TODO
-	return nil
+	return &Cache{cache: make(map[string]int)}
 }
 
 // GetOrCompute returns the value stored for key. If there is none yet, it
@@ -110,5 +151,13 @@ func NewCache() *Cache {
 // the lock for the whole method, including the call of compute.
 func (c *Cache) GetOrCompute(key string, compute func() int) int {
 	// TODO
-	return 0
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	value, exist := c.cache[key]
+	if exist {
+		return value
+	}
+	c.cache[key] = compute()
+	return c.cache[key]
 }
